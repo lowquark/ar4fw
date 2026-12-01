@@ -1,0 +1,5 @@
+MCUXpresso SDK subset, copied unmodified by scripts/update_nxp_sdk.sh
+
+CURRENT_YEAR = 26
+VERSION_MAJOR = 09
+VERSION_MINOR = 00
