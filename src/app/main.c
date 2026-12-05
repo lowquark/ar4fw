@@ -1,10 +1,10 @@
-#include "hal.h"
+#include "hw.h"
 
 int main() {
-    hal_init();
+    hw_init();
 
     while(1) {
-        hal_delay_ms(500);
-        hal_led_toggle();
+        hw_delay_ms(500);
+        hw_led_toggle();
     }
 }

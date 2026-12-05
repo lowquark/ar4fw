@@ -1,4 +1,4 @@
-#include "hal.h"
+#include "hw.h"
 
 #include "fsl_clock.h"
 #include "fsl_gpio.h"
@@ -11,7 +11,7 @@
 static volatile uint32_t s_millis;
 
 /* 1 ms tick. A strong definition, replacing the startup file's weak default;
- * this only works because hal is linked whole-archive (see CMakeLists.txt). */
+ * this only works because hw is linked whole-archive (see CMakeLists.txt). */
 void SysTick_Handler(void);
 void SysTick_Handler(void)
 {
@@ -40,14 +40,14 @@ static void led_init(void)
     GPIO_PinInit(LED_GPIO, LED_PIN, &out);
 }
 
-void hal_init(void)
+void hw_init(void)
 {
     /* LED first, and on, so it shows that main was reached even if anything
      * after this fails. */
     led_init();
-    hal_led_set(true);
+    hw_led_set(true);
 
-    /* Make WFI a plain sleep. On the Teensy 4.1, WFI in hal_delay_ms never
+    /* Make WFI a plain sleep. On the Teensy 4.1, WFI in hw_delay_ms never
      * returned until this was added: CCM->CLPCR is evidently left in a
      * low-power mode, in which WFI gates the core clock; SysTick runs from
      * that clock, so it stops too and nothing wakes the core. */
@@ -57,30 +57,30 @@ void hal_init(void)
      * SystemCoreClock: no clock configuration has run yet, so the core is
      * still at whatever the boot ROM left it. */
     if (SysTick_Config(CLOCK_GetFreq(kCLOCK_CpuClk) / 1000U) != 0U) {
-        hal_panic();
+        hw_panic();
     }
 }
 
-void hal_led_set(bool on)
+void hw_led_set(bool on)
 {
     GPIO_PinWrite(LED_GPIO, LED_PIN, on ? 1U : 0U);
 }
 
-void hal_led_toggle(void)
+void hw_led_toggle(void)
 {
     GPIO_PortToggle(LED_GPIO, 1UL << LED_PIN);
 }
 
-uint32_t hal_millis(void)
+uint32_t hw_millis(void)
 {
     return s_millis;
 }
 
-void hal_delay_ms(uint32_t ms)
+void hw_delay_ms(uint32_t ms)
 {
     const uint32_t start = s_millis;
 
-    /* Sleep between ticks. Relies on hal_init() having put the CCM in RUN
+    /* Sleep between ticks. Relies on hw_init() having put the CCM in RUN
      * mode; otherwise WFI would never return. */
     while ((s_millis - start) < ms) {
         __WFI();

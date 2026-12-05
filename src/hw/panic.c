@@ -1,18 +1,18 @@
 /*
  * Fatal-error handling: the single path for "stop safely".
  *
- * hal_panic() is what failed asserts (and, later, fault handlers such as
+ * hw_panic() is what failed asserts (and, later, fault handlers such as
  * HardFault_Handler) funnel into. __assert_func replaces newlib's version,
- * which would print via stdio. That override is reliable only because hal
+ * which would print via stdio. That override is reliable only because hw
  * is linked whole-archive; see CMakeLists.txt.
  */
 #include <assert.h>
 #include <stdint.h>
 
 #include "fsl_device_registers.h"
-#include "hal.h"
+#include "hw.h"
 
-void hal_panic(void)
+void hw_panic(void)
 {
     /* Mask interrupts so nothing (e.g. a stepper ISR) keeps driving hardware
      * once the firmware's invariants are broken. */
@@ -29,7 +29,7 @@ void hal_panic(void)
     /* Flicker the LED rapidly so a panic is visible without a debugger.
      * Interrupts are off, so this times itself with a busy loop. */
     for (;;) {
-        hal_led_toggle();
+        hw_led_toggle();
         /* Roughly 0.1 s per toggle at 400-600 MHz: an obvious fast flicker. */
         for (volatile uint32_t i = 0; i < 10000000U; i++) {
         }
@@ -44,5 +44,5 @@ void __assert_func(const char *file, int line, const char *func, const char *exp
     (void)func;
     (void)expr;
 
-    hal_panic();
+    hw_panic();
 }

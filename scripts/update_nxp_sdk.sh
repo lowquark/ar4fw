@@ -18,7 +18,7 @@ DEVICE="MIMXRT1062"
 DEV_DIR="$SDK/devices/$DEVICE_FAMILY/$DEVICE"
 
 # Peripheral drivers to vendor, as paths relative to $SDK/drivers.
-# Add to this list as hal grows.
+# Add to this list as hw grows.
 DRIVERS=(
     common/fsl_common.c
     common/fsl_common.h
@@ -68,7 +68,7 @@ DEVICE_FILES=(
 [[ -d "$DEV_DIR" ]] || { echo "error: $DEV_DIR not found (is '$SDK' an MCUXpresso SDK?)" >&2; exit 1; }
 
 rm -rf "$OUT"
-mkdir -p "$OUT"/{CMSIS/Include,device/periph,drivers,xip}
+mkdir -p "$OUT"/{CMSIS/Include,device/periph,drivers}
 
 # CMSIS core (Cortex-M7 needs core_cm7.h plus the shared m-profile headers).
 CMSIS="$SDK/arch/arm/CMSIS"
@@ -83,13 +83,9 @@ cp "$SDK/devices/$DEVICE_FAMILY"/periph/PERI_*.h "$OUT/device/periph/"
 for f in "${DRIVERS[@]}";        do cp "$SDK/drivers/$f"       "$OUT/drivers/"; done
 for f in "${DEVICE_DRIVERS[@]}"; do cp "$DEV_DIR/drivers/$f"   "$OUT/drivers/"; done
 
-# XIP boot header (IVT + boot data). RT1060 reuses the RT1050 implementation.
-cp "$SDK/devices/RT/RT1050/MIMXRT1052/xip"/fsl_flexspi_nor_boot.{c,h} "$OUT/xip/"
-
-# FlexSPI NOR configuration block types (flexspi_nor_config_t, LUT macros).
-# Shipped only with the EVK board examples, but generic to the RT10xx boot ROM;
-# the board-specific config data lives in src/init/imxrt1062/.
-cp "$SDK/examples/_boards/evkcmimxrt1060/xip/evkcmimxrt1060_flexspi_nor_config.h" "$OUT/xip/"
+# Not copied: the XIP boot files. ar4fw owns trimmed versions in src/hw/:
+# fsl_flexspi_nor_boot.{c,h} (IVT + boot data) as boot_header.c, and the EVKC
+# board example's evkcmimxrt1060_flexspi_nor_config.h as flexspi_nor_config.h.
 
 # Licenses and provenance.
 cp "$SDK/COPYING-BSD-3"        "$OUT/LICENSE-BSD-3"

@@ -14,7 +14,9 @@
  * does; the quad read below fails otherwise. PJRC's Teensy 4 core also boots
  * with a quad (0xEB) read and does not set QE in its boot header.
  */
-#include "evkcmimxrt1060_flexspi_nor_config.h"
+#include <stdbool.h>
+
+#include "flexspi_nor_config.h"
 
 __attribute__((section(".boot_hdr.conf"), used))
 const flexspi_nor_config_t qspiflash_config = {

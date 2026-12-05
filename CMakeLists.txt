@@ -32,6 +32,7 @@ add_library(nxp_sdk STATIC
     ${NXP}/drivers/fsl_flexpwm.c
     ${NXP}/drivers/fsl_enc.c
     ${NXP}/drivers/fsl_xbara.c
+    ${NXP}/device/system_MIMXRT1062.c
 )
 target_include_directories(nxp_sdk SYSTEM PUBLIC
     ${NXP}/CMSIS/Include
@@ -45,58 +46,46 @@ target_compile_definitions(nxp_sdk PUBLIC
 target_compile_options(nxp_sdk PRIVATE -w)
 
 # ------------------------------------------------------------------------------
-# nxp_device: NXP peripheral drivers
-
-add_library(nxp_device
-    ${NXP}/device/system_MIMXRT1062.c
-    ${NXP}/xip/fsl_flexspi_nor_boot.c
-)
-target_include_directories(nxp_device SYSTEM PUBLIC
-    ${NXP}/xip
-    ${CMAKE_CURRENT_LIST_DIR}/src/init/imxrt1062
-)
-target_compile_definitions(nxp_device PUBLIC
-    XIP_EXTERNAL_FLASH=1
-    XIP_BOOT_HEADER_ENABLE=1
-)
-target_compile_options(nxp_device PRIVATE -w)
-target_link_libraries(nxp_device PUBLIC nxp_sdk)
-
-# ------------------------------------------------------------------------------
 
 set(AR4FW_WARNINGS -Wall -Wextra -Wshadow -Wundef -Wdouble-promotion -Wconversion)
-set(LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/src/init/imxrt1062/imxrt1062.ld)
 
 # --------------------------------------------------------------------------
-# hal: hardware abstraction layer
+# hw: everything that touches the hardware. The boot image (FlexSPI config
+# block, IVT, vector table, reset handler, linker script) and the drivers app
+# calls through hw.h. Only hw may include NXP headers.
 
-add_library(hal
-    src/hal/hal.c
-    src/hal/panic.c
+set(HW_DIR ${CMAKE_CURRENT_LIST_DIR}/src/hw)
+
+add_library(hw STATIC
+    ${HW_DIR}/startup_MIMXRT1062.S
+    ${HW_DIR}/flexspi_nor_config.c
+    ${HW_DIR}/boot_header.c
+    ${HW_DIR}/hw.c
+    ${HW_DIR}/panic.c
 )
-target_include_directories(hal PUBLIC src/hal)
-target_link_libraries(hal PRIVATE nxp_sdk)
-target_compile_options(hal PRIVATE ${AR4FW_WARNINGS})
+target_include_directories(hw PUBLIC ${HW_DIR})
+target_link_libraries(hw PRIVATE nxp_sdk)
+target_compile_options(hw PRIVATE $<$<COMPILE_LANGUAGE:C>:${AR4FW_WARNINGS}>)
+# The linker script travels with hw, so the executable needn't know it.
+target_link_options(hw INTERFACE -T${HW_DIR}/imxrt1062.ld)
+set_property(TARGET hw APPEND PROPERTY
+    INTERFACE_LINK_DEPENDS ${HW_DIR}/imxrt1062.ld)
 
 # --------------------------------------------------------------------------
 # ar4fw: output binary
 
 add_executable(ar4fw
-    src/init/imxrt1062/startup_imxrt1062.s
-    src/init/imxrt1062/flexspi_nor_config.c
     src/app/app.c
     src/app/main.c
 )
-target_link_libraries(ar4fw PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hal,nxp_device>")
+target_link_libraries(ar4fw PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hw>")
 target_compile_options(ar4fw PRIVATE $<$<COMPILE_LANGUAGE:C>:${AR4FW_WARNINGS}>)
 target_link_options(ar4fw PRIVATE
-    -T${LINKER_SCRIPT}
     -Wl,-Map=$<TARGET_FILE_DIR:ar4fw>/ar4fw.map
     -Wl,--print-memory-usage
 )
 set_target_properties(ar4fw PROPERTIES
     SUFFIX .elf
-    LINK_DEPENDS ${LINKER_SCRIPT}
 )
 add_custom_command(TARGET ar4fw POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:ar4fw> $<TARGET_FILE_DIR:ar4fw>/ar4fw.hex
