@@ -42,21 +42,38 @@ static void led_init(void)
 
 void hw_init(void)
 {
-    /* LED first, and on, so it shows that main was reached even if anything
-     * after this fails. */
     led_init();
     hw_led_set(true);
 
-    /* Make WFI a plain sleep. On the Teensy 4.1, WFI in hw_delay_ms never
-     * returned until this was added: CCM->CLPCR is evidently left in a
-     * low-power mode, in which WFI gates the core clock; SysTick runs from
-     * that clock, so it stops too and nothing wakes the core. */
     CLOCK_SetMode(kCLOCK_ModeRun);
 
-    /* Ask the clock tree for the real core frequency rather than trusting
-     * SystemCoreClock: no clock configuration has run yet, so the core is
-     * still at whatever the boot ROM left it. */
-    if (SysTick_Config(CLOCK_GetFreq(kCLOCK_CpuClk) / 1000U) != 0U) {
+    SystemCoreClockUpdate();
+
+    uint32_t clock_freq = SystemCoreClock;
+
+    for (int i = 31; i >= 0; --i) {
+      if (i == 7 || i == 15 || i == 23) {
+        for (volatile uint32_t j = 0; j < 600000U; j++) {
+        }
+      }
+
+      if (clock_freq & (1u << i)) {
+        hw_led_set(true);
+        for (volatile uint32_t j = 0; j < 300000U; j++) {
+        }
+        hw_led_set(false);
+      } else {
+        hw_led_set(true);
+        for (volatile uint32_t j = 0; j < 600000U; j++) {
+        }
+        hw_led_set(false);
+      }
+
+      for (volatile uint32_t j = 0; j < 600000U; j++) {
+      }
+    }
+
+    if (SysTick_Config(SystemCoreClock / 1000U) != 0U) {
         hw_panic();
     }
 }
