@@ -281,16 +281,37 @@ __isr_vector:
 
     .size   __isr_vector, . - __isr_vector
 
-    .text
+/* Reset Handler
+ *
+ * Everything in this section runs from flash: .startup is the only code the
+ * linker script keeps in m_text. All other code runs from ITCM, so nothing may
+ * branch out of here until the copies below are done. */
+
+    .macro copy_words src, dst, end
+    ldr     r1, =\src
+    ldr     r2, =\dst
+    ldr     r3, =\end
+1:
+    cmp     r2, r3
+    ittt    lo
+    ldrlo   r0, [r1], #4
+    strlo   r0, [r2], #4
+    blo     1b
+    .endm
+
+    .macro zero_words dst, end
+    ldr     r1, =\dst
+    ldr     r2, =\end
+    movs    r0, #0
+1:
+    cmp     r1, r2
+    itt     lo
+    strlo   r0, [r1], #4
+    blo     1b
+    .endm
+
+    .section .startup, "ax", %progbits
     .thumb
-
-#if defined (__cplusplus)
-#ifdef __REDLIB__
-#error Redlib does not support C++
-#endif
-#endif
-/* Reset Handler */
-
     .thumb_func
     .align 2
     .globl   Reset_Handler
@@ -304,126 +325,42 @@ Reset_Handler:
     str     r1, [r0]
     ldr     r2, [r1]
     msr     msp, r2
+
+/*  Copy each section from its load address in flash to its run address.
+ *  All symbols come from the linker script and are 4-byte aligned. */
+    copy_words  __isr_vector,       __VECTOR_RAM,        __VECTOR_RAM_END    /* vector table -> ITCM */
+    copy_words  __itcm_text_load__, __itcm_text_start__, __itcm_text_end__   /* code -> ITCM */
+    copy_words  __data_load__,      __data_start__,      __data_end__        /* rodata + data -> DTCM */
+    zero_words  __bss_start__,      __bss_end__
+
+/*  Take interrupts from the ITCM copy of the vector table, and make sure the
+ *  code just written to ITCM is visible to instruction fetch. */
+    ldr     r0, =VTOR
+    ldr     r1, =__VECTOR_RAM
+    str     r1, [r0]
+    dsb
+    isb
+
 #ifndef __NO_SYSTEM_INIT
-    ldr   r0,=SystemInit
-    blx   r0
+    ldr     r0, =SystemInit
+    blx     r0
 #endif
-/*     Loop to copy data from read only memory to RAM. The ranges
- *      of copy from/to are specified by following symbols evaluated in
- *      linker script.
- *      __etext: End of code section, i.e., begin of data sections to copy from.
- *      __data_start__/__data_end__: RAM address range that data should be
- *      __noncachedata_start__/__noncachedata_end__ : none cachable region
- *      __ram_function_start__/__ram_function_end__ : ramfunction region
- *      copied to. Both must be aligned to 4 bytes boundary.  */
-
-    ldr    r1, =__etext
-    ldr    r2, =__data_start__
-    ldr    r3, =__data_end__
-
-#ifdef __PERFORMANCE_IMPLEMENTATION
-/* Here are two copies of loop implementations. First one favors performance
- * and the second one favors code size. Default uses the second one.
- * Define macro "__PERFORMANCE_IMPLEMENTATION" in project to use the first one */
-    subs    r3, r2
-    ble    .LC1
-.LC0:
-    subs    r3, #4
-    ldr    r0, [r1, r3]
-    str    r0, [r2, r3]
-    bgt    .LC0
-.LC1:
-#else  /* code size implemenation */
-.LC0:
-    cmp     r2, r3
-    ittt    lt
-    ldrlt   r0, [r1], #4
-    strlt   r0, [r2], #4
-    blt    .LC0
-#endif
-#ifdef __STARTUP_INITIALIZE_RAMFUNCTION
-    ldr    r2, =__ram_function_start__
-    ldr    r3, =__ram_function_end__
-#ifdef __PERFORMANCE_IMPLEMENTATION
-/* Here are two copies of loop implementations. First one favors performance
- * and the second one favors code size. Default uses the second one.
- * Define macro "__PERFORMANCE_IMPLEMENTATION" in project to use the first one */
-    subs    r3, r2
-    ble    .LC_ramfunc_copy_end
-.LC_ramfunc_copy_start:
-    subs    r3, #4
-    ldr    r0, [r1, r3]
-    str    r0, [r2, r3]
-    bgt    .LC_ramfunc_copy_start
-.LC_ramfunc_copy_end:
-#else  /* code size implemenation */
-.LC_ramfunc_copy_start:
-    cmp     r2, r3
-    ittt    lt
-    ldrlt   r0, [r1], #4
-    strlt   r0, [r2], #4
-    blt    .LC_ramfunc_copy_start
-#endif
-#endif /* __STARTUP_INITIALIZE_RAMFUNCTION */
-#ifdef __STARTUP_INITIALIZE_NONCACHEDATA
-    ldr    r2, =__noncachedata_start__
-    ldr    r3, =__noncachedata_init_end__
-#ifdef __PERFORMANCE_IMPLEMENTATION
-/* Here are two copies of loop implementations. First one favors performance
- * and the second one favors code size. Default uses the second one.
- * Define macro "__PERFORMANCE_IMPLEMENTATION" in project to use the first one */
-    subs    r3, r2
-    ble    .LC3
-.LC2:
-    subs    r3, #4
-    ldr    r0, [r1, r3]
-    str    r0, [r2, r3]
-    bgt    .LC2
-.LC3:
-#else  /* code size implemenation */
-.LC2:
-    cmp     r2, r3
-    ittt    lt
-    ldrlt   r0, [r1], #4
-    strlt   r0, [r2], #4
-    blt    .LC2
-#endif
-/* zero inited ncache section initialization */
-    ldr r3, =__noncachedata_end__
-    movs    r0,0
-.LC4:
-    cmp    r2,r3
-    itt    lt
-    strlt   r0,[r2],#4
-    blt    .LC4
-#endif /* __STARTUP_INITIALIZE_NONCACHEDATA */
-
-/*     Loop to zero out BSS section, which uses following symbols
- *     in linker script:
- *      __bss_start__: start of BSS section. Must align to 4
- *      __bss_end__: end of BSS section. Must align to 4
- */
-    ldr r1, =__bss_start__
-    ldr r2, =__bss_end__
-
-    movs    r0, 0
-.LC5:
-    cmp     r1, r2
-    itt    lt
-    strlt   r0, [r1], #4
-    blt    .LC5
 
     cpsie   i               /* Unmask interrupts */
 
-/*     No C runtime startup (crt0): call main directly. main must never return;
- *     if it does, trap here so a debugger shows where execution ended. */
-    ldr   r0,=main
-    blx   r0
+/*  No C runtime startup (crt0): call main directly. main must never return;
+ *  if it does, trap here so a debugger shows where execution ended. */
+    ldr     r0, =main
+    blx     r0
 .Lmain_returned:
-    bkpt  #0
-    b     .Lmain_returned
+    bkpt    #0
+    b       .Lmain_returned
     .pool
     .size Reset_Handler, . - Reset_Handler
+
+/* The default handlers below run from ITCM like the rest of the code. */
+    .text
+    .thumb
 
     .align  1
     .thumb_func
