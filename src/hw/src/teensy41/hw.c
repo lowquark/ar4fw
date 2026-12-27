@@ -63,6 +63,11 @@ static void init_clocks(void) {
     SystemCoreClockUpdate();
 }
 
+static void init_nvic_priorities(void) {
+    NVIC_SetPriority(PIT_IRQn, 0);
+    NVIC_SetPriority(SysTick_IRQn, 4);
+}
+
 static void init_uart(void) {
     // Alternate function
     IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_02_LPUART6_TX, 0U);
@@ -84,6 +89,7 @@ static void init_uart(void) {
 
 void hw_init(void) {
     init_clocks();
+    init_nvic_priorities();
 
     hw_led_init();
     hw_led_set(true);
@@ -92,7 +98,7 @@ void hw_init(void) {
         hw_panic();
     }
 
-    init_uart();
+    // init_uart();
 
     hw_stepper_init();
 }
@@ -110,6 +116,5 @@ void hw_delay_ms(uint32_t ms) {
     const uint32_t start = s_millis;
 
     while ((s_millis - start) < ms) {
-        __WFI();
     }
 }
