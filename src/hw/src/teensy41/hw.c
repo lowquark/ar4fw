@@ -11,7 +11,7 @@ extern void hw_stepper_init(void);
 
 static volatile uint32_t s_millis;
 
-static void dump_word(uint32_t word) {
+void hw_dump_word(uint32_t word) {
     for (int i = 31; i >= 0; --i) {
       if (word & (1u << i)) {
         hw_led_set(true);
@@ -46,6 +46,11 @@ static void init_clocks(void) {
     CLOCK_SetRtcXtalFreq(32768);
 
     CLOCK_SetMux(kCLOCK_PrePeriphMux, 0);
+    CLOCK_SetMux(kCLOCK_PeriphMux, 0);
+    CLOCK_SetMux(kCLOCK_PerclkMux, 0);
+
+    CLOCK_SetDiv(kCLOCK_IpgDiv, 2);
+    CLOCK_SetDiv(kCLOCK_PerclkDiv, 1);
 
     CLOCK_SetMode(kCLOCK_ModeRun);
 
