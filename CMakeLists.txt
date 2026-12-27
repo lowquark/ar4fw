@@ -57,19 +57,20 @@ set(AR4FW_WARNINGS -Wall -Wextra -Wshadow -Wundef -Wdouble-promotion -Wconversio
 set(HW_DIR ${CMAKE_CURRENT_LIST_DIR}/src/hw)
 
 add_library(hw STATIC
-    ${HW_DIR}/startup_MIMXRT1062.S
-    ${HW_DIR}/flexspi_nor_config.c
-    ${HW_DIR}/boot_header.c
-    ${HW_DIR}/hw.c
-    ${HW_DIR}/panic.c
+    ${HW_DIR}/src/teensy41/boot_header.c
+    ${HW_DIR}/src/teensy41/flexspi_nor_config.c
+    ${HW_DIR}/src/teensy41/hw.c
+    ${HW_DIR}/src/teensy41/led.c
+    ${HW_DIR}/src/teensy41/panic.c
+    ${HW_DIR}/src/teensy41/startup_MIMXRT1062.S
+    ${HW_DIR}/src/teensy41/stepper.c
 )
-target_include_directories(hw PUBLIC ${HW_DIR})
+target_include_directories(hw PUBLIC ${HW_DIR}/include PRIVATE ${HW_DIR}/src/teensy41)
 target_link_libraries(hw PRIVATE nxp_sdk)
 target_compile_options(hw PRIVATE $<$<COMPILE_LANGUAGE:C>:${AR4FW_WARNINGS}>)
-# The linker script travels with hw, so the executable needn't know it.
-target_link_options(hw INTERFACE -T${HW_DIR}/imxrt1062.ld)
+target_link_options(hw INTERFACE -T${HW_DIR}/src/teensy41/imxrt1062.ld)
 set_property(TARGET hw APPEND PROPERTY
-    INTERFACE_LINK_DEPENDS ${HW_DIR}/imxrt1062.ld)
+    INTERFACE_LINK_DEPENDS ${HW_DIR}/src/teensy41/imxrt1062.ld)
 
 # --------------------------------------------------------------------------
 # ar4fw: output binary

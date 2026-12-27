@@ -1,4 +1,5 @@
-#include "hw.h"
+#include "hw/hw.h"
+#include "hw/led.h"
 
 int main() {
     hw_init();
@@ -7,5 +8,7 @@ int main() {
         hw_delay_ms(250);
 
         hw_led_toggle();
+
+        hw_send_message();
     }
 }
