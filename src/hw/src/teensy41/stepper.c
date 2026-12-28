@@ -20,6 +20,8 @@
 //     J6 PUL              10      B0_00    GPIO2     0
 //     J6 DIR              11      B0_02    GPIO2     2
 
+#define UPDATE_RATE_HZ 100000
+
 static volatile atomic_uint stepper_pulse_reload[HW_STEPPER_COUNT] = {2, 3, 4, 5, 6, 7};
 static volatile atomic_uint stepper_directions;
 static uint32_t stepper_pulse_counter[HW_STEPPER_COUNT];
@@ -143,7 +145,7 @@ void hw_stepper_init(void) {
     PIT_GetDefaultConfig(&cfg);
     PIT_Init(PIT, &cfg);
 
-    PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, CLOCK_GetPerClkFreq()/100000);
+    PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, CLOCK_GetPerClkFreq()/UPDATE_RATE_HZ);
     PIT_EnableInterrupts(PIT, kPIT_Chnl_0, kPIT_TimerInterruptEnable);
     PIT_StartTimer(PIT, kPIT_Chnl_0);
 }
@@ -152,11 +154,11 @@ void hw_stepper_set_rate(unsigned int motor_idx, int rate) {
     const unsigned int motor_bit_mask = 1lu << motor_idx;
 
     if (rate > 0) {
-        const unsigned int reload = 100000 / ((unsigned int)rate);
+        const unsigned int reload = UPDATE_RATE_HZ / ((unsigned int)rate);
         atomic_store(stepper_pulse_reload + motor_idx, reload);
         atomic_store(&stepper_directions, atomic_load(&stepper_directions) | motor_bit_mask);
     } else {
-        const unsigned int reload = 100000 / ((unsigned int)(-rate));
+        const unsigned int reload = UPDATE_RATE_HZ / ((unsigned int)(-rate));
         atomic_store(stepper_pulse_reload + motor_idx, reload);
         atomic_store(&stepper_directions, atomic_load(&stepper_directions) & ~motor_bit_mask);
     }
