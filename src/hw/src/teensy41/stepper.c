@@ -30,24 +30,23 @@
 
 #define PULSE_BUFFER_SIZE (1024)
 
-typedef enum {
-    EVENT_NONE,
-    EVENT_PUL_LO,
-    EVENT_PUL_HI,
-    EVENT_DIR,
-} Event;
-
-typedef struct {
-    bool pul_state;
-    bool dir_state;
-    Event next_event;
-    uint32_t next_event_time;
-} StepperFsm;
-
 typedef struct {
     uint32_t pulse_period_ticks;
     bool direction;
 } StepperCommand;
+
+typedef enum {
+    EVENT_NONE,
+    EVENT_PUL_LO,
+    EVENT_PUL_HI,
+} StepperIoEvent;
+
+typedef struct {
+    bool dir_state;
+    StepperIoEvent next_event;
+    uint32_t next_event_time;
+    uint32_t step_count;
+} StepperFsm;
 
 static GPIO_Type* const stepper_gpio = GPIO2;
 
@@ -80,63 +79,84 @@ static void run_motor_fsm(uint32_t* single_buffer, size_t motor_idx) {
 
     StepperCommand cmd = stepper_commands[motor_idx];
 
-    if (fsm->next_event == EVENT_NONE && cmd.pulse_period_ticks > 0) {
-        if (fsm->dir_state == cmd.direction) {
-            fsm->next_event = EVENT_PUL_HI;
-        } else {
-            fsm->next_event = EVENT_DIR;
-        }
+    switch (fsm->next_event) {
+        case EVENT_NONE:
+            if (cmd.pulse_period_ticks > 0) {
+                fsm->next_event = EVENT_PUL_HI;
+                if (fsm->dir_state != cmd.direction) {
+                    single_buffer[0] |= stepper_dir_pin_bits[motor_idx];
+                    fsm->dir_state = !fsm->dir_state;
+                    fsm->next_event_time = DIRECTION_LEAD_TIME_TICKS;
+                } else {
+                    fsm->next_event_time = 0;
+                }
+            }
+            break;
 
-        fsm->next_event_time = 0;
+        case EVENT_PUL_LO:
+            break;
+
+        case EVENT_PUL_HI:
+            if (cmd.pulse_period_ticks > 0) {
+                if (cmd.pulse_period_ticks - PULSE_HIGH_TIME_TICKS < fsm->next_event_time) {
+                    fsm->next_event_time = cmd.pulse_period_ticks - PULSE_HIGH_TIME_TICKS;
+                }
+                if (fsm->dir_state != cmd.direction) {
+                    single_buffer[0] |= stepper_dir_pin_bits[motor_idx];
+                    fsm->dir_state = !fsm->dir_state;
+                    if (fsm->next_event_time < DIRECTION_LEAD_TIME_TICKS) {
+                        fsm->next_event_time = DIRECTION_LEAD_TIME_TICKS;
+                    }
+                }
+            } else {
+                fsm->next_event = EVENT_NONE;
+                fsm->next_event_time = 0;
+            }
+            break;
     }
 
-    while (fsm->next_event != EVENT_NONE && fsm->next_event_time < PULSE_BUFFER_SIZE) {
+    while (fsm->next_event_time < PULSE_BUFFER_SIZE) {
         switch (fsm->next_event) {
+            case EVENT_NONE:
+                return;
+
             case EVENT_PUL_LO:
                 single_buffer[fsm->next_event_time] |= stepper_pul_pin_bits[motor_idx];
-                fsm->pul_state = false;
+
+                if (fsm->dir_state) {
+                    ++fsm->step_count;
+                } else {
+                    --fsm->step_count;
+                }
+
+                if (fsm->dir_state != cmd.direction) {
+                    single_buffer[fsm->next_event_time] |= stepper_dir_pin_bits[motor_idx];
+                    fsm->dir_state = !fsm->dir_state;
+                }
 
                 if (cmd.pulse_period_ticks == 0) {
                     fsm->next_event = EVENT_NONE;
                     fsm->next_event_time = 0;
                 } else {
-                    if (fsm->dir_state == cmd.direction) {
-                        fsm->next_event = EVENT_PUL_HI;
-                        fsm->next_event_time += cmd.pulse_period_ticks - PULSE_HIGH_TIME_TICKS;
-                    } else {
-                        fsm->next_event = EVENT_DIR;
-                        fsm->next_event_time += cmd.pulse_period_ticks - PULSE_HIGH_TIME_TICKS - DIRECTION_LEAD_TIME_TICKS;
-                    }
+                    fsm->next_event = EVENT_PUL_HI;
+                    fsm->next_event_time += cmd.pulse_period_ticks - PULSE_HIGH_TIME_TICKS;
                 }
 
                 break;
 
             case EVENT_PUL_HI:
                 single_buffer[fsm->next_event_time] |= stepper_pul_pin_bits[motor_idx];
-                fsm->pul_state = true;
 
                 fsm->next_event = EVENT_PUL_LO;
                 fsm->next_event_time += PULSE_HIGH_TIME_TICKS;
 
                 break;
-
-            case EVENT_DIR:
-                single_buffer[fsm->next_event_time] |= stepper_dir_pin_bits[motor_idx];
-                fsm->dir_state = !fsm->dir_state;
-
-                fsm->next_event = EVENT_PUL_HI;
-                fsm->next_event_time += DIRECTION_LEAD_TIME_TICKS;
-
-                break;
-
-            default:
-                return;
         }
     }
 
-    if (fsm->next_event != EVENT_NONE && fsm->next_event_time >= PULSE_BUFFER_SIZE) {
-        fsm->next_event_time -= PULSE_BUFFER_SIZE;
-    }
+    assert(fsm->next_event_time >= PULSE_BUFFER_SIZE);
+
+    fsm->next_event_time -= PULSE_BUFFER_SIZE;
 }
 
 static void fill_pulse_stream(uint32_t* single_buffer) {
@@ -249,6 +269,16 @@ void hw_stepper_set_rate(unsigned int motor_idx, int rate) {
         const unsigned int reload = UPDATE_RATE_HZ / ((unsigned int)(-rate));
         stepper_commands[motor_idx].pulse_period_ticks = reload - PULSE_HIGH_TIME_TICKS;
         stepper_commands[motor_idx].direction = false;
+    }
+
+    EnableGlobalIRQ(primask);
+}
+
+void hw_stepper_set_rates(int rates[HW_STEPPER_COUNT]) {
+    uint32_t primask = DisableGlobalIRQ();
+
+    for (size_t i = 0; i < HW_STEPPER_COUNT; ++i) {
+        hw_stepper_set_rate(i, rates[i]);
     }
 
     EnableGlobalIRQ(primask);
