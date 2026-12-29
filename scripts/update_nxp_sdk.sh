@@ -26,6 +26,10 @@ DRIVERS=(
     common/fsl_common_arm.h
     cache/armv7-m7/fsl_cache.c
     cache/armv7-m7/fsl_cache.h
+    edma/fsl_edma.c
+    edma/fsl_edma.h
+    dmamux/fsl_dmamux.c
+    dmamux/fsl_dmamux.h
     igpio/fsl_gpio.c
     igpio/fsl_gpio.h
     lpuart/fsl_lpuart.c
