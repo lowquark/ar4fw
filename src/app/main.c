@@ -2,18 +2,17 @@
 #include "hw/led.h"
 #include "hw/stepper.h"
 
+#include <FreeRTOS.h>
+#include <task.h>
+
 #include <math.h>
 
-int main() {
-    hw_init();
+static void command_task(void *arg) {
+    TickType_t last = xTaskGetTickCount();
 
     float t = 0.0f;
 
-    while(1) {
-        hw_delay_ms(25);
-
-        t += 0.025f;
-
+    for (;;) {
         hw_led_toggle();
 
         static int scale = 1;
@@ -29,6 +28,27 @@ int main() {
 
         hw_stepper_set_rates(rates);
 
-        // hw_send_message();
+        xTaskDelayUntil(&last, pdMS_TO_TICKS(25));
+
+        t += 0.025f;
+    }
+}
+
+void vApplicationStackOverflowHook( TaskHandle_t xTask, char *pcTaskName) {
+    configASSERT(0);
+}
+
+int main() {
+    hw_init();
+
+    BaseType_t ok = xTaskCreate(command_task, "command", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
+
+    configASSERT(ok == pdPASS);
+
+    vTaskStartScheduler();
+
+    configASSERT(0);
+
+    for (;;) {
     }
 }

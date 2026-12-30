@@ -35,11 +35,6 @@ void hw_dump_word(uint32_t word) {
     }
 }
 
-void SysTick_Handler(void);
-void SysTick_Handler(void) {
-    s_millis++;
-}
-
 static void init_clocks(void) {
     CLOCK_InitExternalClk(false);
     CLOCK_SetXtalFreq(24000000);
@@ -64,8 +59,6 @@ static void init_clocks(void) {
 }
 
 static void init_nvic_priorities(void) {
-    NVIC_SetPriority(PIT_IRQn, 0);
-    NVIC_SetPriority(SysTick_IRQn, 4);
 }
 
 static void init_uart(void) {
@@ -93,10 +86,6 @@ void hw_init(void) {
 
     hw_led_init();
     hw_led_set(true);
-
-    if (SysTick_Config(SystemCoreClock / 1000U) != 0U) {
-        hw_panic();
-    }
 
     // init_uart();
 

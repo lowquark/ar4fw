@@ -14,5 +14,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(AR4FW_WARNINGS -Wall -Wextra -Wshadow -Wundef -Wdouble-promotion -Wconversion)
 
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/ext/nxp)
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/ext/freertos)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/src/hw)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/src/app)

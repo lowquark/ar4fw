@@ -3,7 +3,7 @@ add_executable(ar4fw
     ${CMAKE_CURRENT_LIST_DIR}/app.c
 )
 
-target_link_libraries(ar4fw PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hw_teensy41>")
+target_link_libraries(ar4fw PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,freertos_mimxrt1062>" "$<LINK_LIBRARY:WHOLE_ARCHIVE,hw_teensy41>")
 
 target_link_options(ar4fw PRIVATE
     -Wl,-Map=$<TARGET_FILE_DIR:ar4fw>/ar4fw.map
