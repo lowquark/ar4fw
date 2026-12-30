@@ -59,25 +59,8 @@ static void init_clocks(void) {
 }
 
 static void init_nvic_priorities(void) {
-}
-
-static void init_uart(void) {
-    // Alternate function
-    IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_02_LPUART6_TX, 0U);
-    IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_03_LPUART6_RX, 0U);
-
-    // TODO: Write in terms of defined constants
-    IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_02_LPUART6_TX, 0x10B0U);
-    IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_03_LPUART6_RX, 0x10B0U);
-
-    lpuart_config_t cfg;
-    LPUART_GetDefaultConfig(&cfg);
-    cfg.enableTx = true;
-    cfg.enableRx = true;
-
-    uint32_t src_clock_freq = CLOCK_GetClockRootFreq(kCLOCK_UartClkRoot);
-
-    LPUART_Init(LPUART6, &cfg, src_clock_freq);
+    // Hmmm, this must be >= configMAX_SYSCALL_INTERRUPT_PRIORITY
+    NVIC_SetPriority(DMA0_DMA16_IRQn, 6);
 }
 
 void hw_init(void) {
@@ -86,8 +69,6 @@ void hw_init(void) {
 
     hw_led_init();
     hw_led_set(true);
-
-    // init_uart();
 
     hw_stepper_init();
 }

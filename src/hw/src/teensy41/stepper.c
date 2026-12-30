@@ -39,6 +39,10 @@
 
 #define PULSE_BUFFER_SIZE (1024)
 
+struct hw_stepper_FillContext {
+    uint32_t* buffer;
+};
+
 typedef struct {
     uint32_t inc;
     bool dir_state;
@@ -74,14 +78,10 @@ static const uint32_t stepper_dir_pin_bits[HW_STEPPER_COUNT] = {
 
 static StepperState stepper_states[HW_STEPPER_COUNT];
 
-static volatile StepperCommand stepper_commands[HW_STEPPER_COUNT];
-
 static uint32_t double_pulse_buffer[2 * PULSE_BUFFER_SIZE] = {};
 
-static void plan_step_signals(uint32_t* single_buffer, size_t motor_idx) {
+static void plan_step_signals(uint32_t* single_buffer, size_t motor_idx, StepperCommand cmd) {
     StepperState* state = stepper_states + motor_idx;
-
-    StepperCommand cmd = stepper_commands[motor_idx];
 
     for (size_t i = 0; i < PULSE_BUFFER_SIZE; ++i) {
         state->phase += cmd.inc;
@@ -115,22 +115,38 @@ static void plan_step_signals(uint32_t* single_buffer, size_t motor_idx) {
     }
 }
 
-static void fill_pulse_stream(uint32_t* single_buffer) {
-    memset(single_buffer, 0, sizeof(uint32_t) * PULSE_BUFFER_SIZE);
+void hw_stepper_fill_rates(const hw_stepper_FillContext* ctx, int32_t rates[HW_STEPPER_COUNT]) {
+    memset(ctx->buffer, 0, sizeof(uint32_t) * PULSE_BUFFER_SIZE);
+
+    static StepperCommand commands[HW_STEPPER_COUNT];
 
     for (size_t j = 0; j < HW_STEPPER_COUNT; ++j) {
-        plan_step_signals(single_buffer, j);
+        const int32_t rate = rates[j];
+        const uint32_t magnitude = rate < 0 ? 0u - (uint32_t)rate : (uint32_t)rate;
+        const uint32_t step_rate = MIN(magnitude, (uint32_t)MAX_STEP_RATE_HZ);
+        const uint32_t inc = (uint32_t)(((uint64_t)step_rate << 32) / UPDATE_RATE_HZ);
+
+        commands[j].inc = inc;
+        if (rate != 0) {
+            commands[j].dir_state = rate > 0;
+        }
+
+        plan_step_signals(ctx->buffer, j, commands[j]);
     }
 }
 
 void DMA0_DMA16_IRQHandler(void) {
     EDMA_ClearChannelStatusFlags(DMA0, 0, kEDMA_InterruptFlag);
 
+    hw_stepper_FillContext ctx;
+
     if (DMA0->TCD[0].SADDR >= (uint32_t)(double_pulse_buffer + PULSE_BUFFER_SIZE)) {
-        fill_pulse_stream(double_pulse_buffer);
+        ctx.buffer = double_pulse_buffer;
     } else {
-        fill_pulse_stream(double_pulse_buffer + PULSE_BUFFER_SIZE);
+        ctx.buffer = double_pulse_buffer + PULSE_BUFFER_SIZE;
     }
+
+    hw_stepper_fill_rates_isr(&ctx);
 
     __DSB();
 }
@@ -209,29 +225,4 @@ void hw_stepper_init(void) {
 
     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, CLOCK_GetPerClkFreq() / UPDATE_RATE_HZ);
     PIT_StartTimer(PIT, kPIT_Chnl_0);
-}
-
-void hw_stepper_set_rate(unsigned int motor_idx, int rate) {
-    const uint32_t magnitude = rate < 0 ? 0u - (uint32_t)rate : (uint32_t)rate;
-    const uint32_t step_rate = MIN(magnitude, (uint32_t)MAX_STEP_RATE_HZ);
-    const uint32_t inc = (uint32_t)(((uint64_t)step_rate << 32) / UPDATE_RATE_HZ);
-
-    uint32_t primask = DisableGlobalIRQ();
-
-    stepper_commands[motor_idx].inc = inc;
-    if (rate != 0) {
-        stepper_commands[motor_idx].dir_state = rate > 0;
-    }
-
-    EnableGlobalIRQ(primask);
-}
-
-void hw_stepper_set_rates(int rates[HW_STEPPER_COUNT]) {
-    uint32_t primask = DisableGlobalIRQ();
-
-    for (size_t i = 0; i < HW_STEPPER_COUNT; ++i) {
-        hw_stepper_set_rate(i, rates[i]);
-    }
-
-    EnableGlobalIRQ(primask);
 }
