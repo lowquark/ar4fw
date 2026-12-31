@@ -23,7 +23,9 @@
 //     J6 PUL            10 B0_00 GPIO2   0
 //     J6 DIR            11 B0_02 GPIO2   2
 
+// TODO: Share these with joint_feedback.c
 #define UPDATE_RATE_HZ 1000000
+#define PULSE_BUFFER_SIZE (1024)
 
 // Minimum duration for which pulse must be held high to signify a pulse
 #define PULSE_HIGH_TIME_TICKS 9
@@ -36,8 +38,6 @@
 
 // Fastest rate at which the minimum high and low times can both be met
 #define MAX_STEP_RATE_HZ (UPDATE_RATE_HZ / (PULSE_HIGH_TIME_TICKS + PULSE_LOW_TIME_TICKS))
-
-#define PULSE_BUFFER_SIZE (1024)
 
 struct hw_stepper_BufferReadyContext {
     uint32_t* buffer;

@@ -9,15 +9,19 @@
 
 #include <math.h>
 
-// Consecutive buffers without a new command for which the last rates are held
 #define MAX_MISSED_COMMANDS 2
-
-// Buffers over which to ramp to a stop once commands are lost
 #define STOP_RAMP_BUFFERS 100
+
+typedef struct {
+    int32_t positions[HW_JOINT_FEEDBACK_COUNT];
+    bool limit_switch_triggered[HW_JOINT_FEEDBACK_COUNT];
+} JointFeedback;
 
 static TaskHandle_t command_task_handle;
 
 static QueueHandle_t rate_command_queue;
+
+static QueueHandle_t joint_feedback_queue;
 
 static volatile bool limit_switch_triggered[HW_JOINT_FEEDBACK_COUNT];
 
@@ -80,17 +84,30 @@ void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
 }
 
 void hw_joint_feedback_buffer_ready_isr(const hw_joint_feedback_BufferReadyContext* ctx) {
-    // TODO: Decode the encoders
+    BaseType_t woken = pdFALSE;
+
+    static JointFeedback feedback;
+
     for (size_t i = 0; i < HW_JOINT_FEEDBACK_COUNT; ++i) {
+        feedback.positions[i] += ctx->encoder_deltas[i];
+        feedback.limit_switch_triggered[i] = ctx->limit_switch_triggered[i];
         limit_switch_triggered[i] = ctx->limit_switch_triggered[i];
     }
+
+    xQueueOverwriteFromISR(joint_feedback_queue, &feedback, &woken);
+
+    portYIELD_FROM_ISR(woken);
 }
 
 static void command_task(void *arg) {
     float t = 0.0f;
     int rate_command[HW_STEPPER_COUNT];
+    JointFeedback feedback;
 
     for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        xQueueReceive(joint_feedback_queue, &feedback, portMAX_DELAY);
+
         rate_command[0] = lroundf(1e3f * sinf(2.0f * t));
         rate_command[1] = lroundf(1e3f * sinf(2.0f * t));
         rate_command[2] = lroundf(1e3f * sinf(2.0f * t));
@@ -99,8 +116,6 @@ static void command_task(void *arg) {
         rate_command[5] = lroundf(1e3f * sinf(2.0f * t));
 
         xQueueOverwrite(rate_command_queue, rate_command);
-
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
         // TODO: Use a timer
         t += 0.001024f;
@@ -136,7 +151,11 @@ int main() {
 
     configASSERT(rate_command_queue != NULL);
 
-    BaseType_t ok = xTaskCreate(command_task, "command", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, &command_task_handle);
+    joint_feedback_queue = xQueueCreate(1, sizeof(JointFeedback));
+
+    configASSERT(joint_feedback_queue != NULL);
+
+    BaseType_t ok = xTaskCreate(command_task, "command", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 2, &command_task_handle);
 
     configASSERT(ok == pdPASS);
 

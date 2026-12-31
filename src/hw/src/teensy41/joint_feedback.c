@@ -27,9 +27,9 @@
 //   J5 LIM            40 AD_B1_04 GPIO1  20
 //   J6 LIM            41 AD_B1_05 GPIO1  21
 
+// TODO: Share these with stepper.c
 #define SAMPLE_RATE_HZ 1000000
-
-#define SAMPLE_BUFFER_SIZE (512)
+#define SAMPLE_BUFFER_SIZE (1024)
 
 #define QUADRATURE_DELTA_INVALID (-2)
 
