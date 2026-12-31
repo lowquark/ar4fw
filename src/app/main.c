@@ -83,12 +83,12 @@ static void command_task(void *arg) {
     for (;;) {
         hw_led_toggle();
 
-        rate_command[0] = 0;
-        rate_command[1] = 0;
-        rate_command[2] = 0;
-        rate_command[3] = lroundf(1e3f * sinf(t));
-        rate_command[4] = lroundf(1e3f * sinf(t));
-        rate_command[5] = lroundf(1e3f * sinf(t));
+        rate_command[0] = lroundf(1e3f * sinf(2.0f * t));
+        rate_command[1] = lroundf(1e3f * sinf(2.0f * t));
+        rate_command[2] = lroundf(1e3f * sinf(2.0f * t));
+        rate_command[3] = lroundf(1e3f * sinf(2.0f * t));
+        rate_command[4] = lroundf(1e3f * sinf(2.0f * t));
+        rate_command[5] = lroundf(1e3f * sinf(2.0f * t));
 
         xQueueOverwrite(rate_command_queue, rate_command);
 
