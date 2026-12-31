@@ -1,6 +1,6 @@
 #include "hw/hw.h"
+#include "hw/joint_feedback.h"
 #include "hw/led.h"
-#include "hw/limit_switch.h"
 #include "hw/stepper.h"
 
 #include <FreeRTOS.h>
@@ -18,6 +18,8 @@
 static TaskHandle_t command_task_handle;
 
 static QueueHandle_t rate_command_queue;
+
+static volatile bool limit_switch_triggered[HW_JOINT_FEEDBACK_COUNT];
 
 static _Noreturn void panic(void) {
     hw_disable_interrupts();
@@ -77,6 +79,13 @@ void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
     portYIELD_FROM_ISR(woken);
 }
 
+void hw_joint_feedback_buffer_ready_isr(const hw_joint_feedback_BufferReadyContext* ctx) {
+    // TODO: Decode the encoders
+    for (size_t i = 0; i < HW_JOINT_FEEDBACK_COUNT; ++i) {
+        limit_switch_triggered[i] = ctx->limit_switch_triggered[i];
+    }
+}
+
 static void command_task(void *arg) {
     float t = 0.0f;
     int rate_command[HW_STEPPER_COUNT];
@@ -102,8 +111,8 @@ static void led_task(void *arg) {
     (void)arg;
 
     for (;;) {
-        for (size_t i = 0; i < HW_LIMIT_SWITCH_COUNT; ++i) {
-            const uint32_t pulse_ms = hw_limit_switch_is_triggered(i) ? 10 : 5;
+        for (size_t i = 0; i < HW_JOINT_FEEDBACK_COUNT; ++i) {
+            const uint32_t pulse_ms = limit_switch_triggered[i] ? 10 : 5;
 
             hw_led_set(true);
             vTaskDelay(pdMS_TO_TICKS(pulse_ms));
@@ -135,6 +144,7 @@ int main() {
 
     configASSERT(ok == pdPASS);
 
+    hw_joint_feedback_start();
     hw_stepper_start();
 
     vTaskStartScheduler();

@@ -204,7 +204,6 @@ void hw_stepper_init(void) {
         stepper_gpio->GDIR |= stepper_dir_pin_bits[i];
     }
 
-    DMAMUX_Init(DMAMUX);
     DMAMUX_EnableAlwaysOn(DMAMUX, 0, true);
     DMAMUX_EnablePeriodTrigger(DMAMUX, 0);
     DMAMUX_EnableChannel(DMAMUX, 0);
@@ -222,10 +221,6 @@ void hw_stepper_init(void) {
     EDMA_EnableAutoStopRequest(DMA0, 0, false);
     EDMA_SetMajorOffsetConfig(DMA0, 0, -(int32_t)sizeof(double_pulse_buffer), 0);
     EDMA_EnableChannelInterrupts(DMA0, 0, kEDMA_HalfInterruptEnable | kEDMA_MajorInterruptEnable);
-
-    pit_config_t cfg;
-    PIT_GetDefaultConfig(&cfg);
-    PIT_Init(PIT, &cfg);
 
     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, CLOCK_GetPerClkFreq() / UPDATE_RATE_HZ);
 }

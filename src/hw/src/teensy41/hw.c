@@ -2,11 +2,13 @@
 #include "hw/led.h"
 
 #include "fsl_clock.h"
+#include "fsl_dmamux.h"
 #include "fsl_gpio.h"
 #include "fsl_iomuxc.h"
+#include "fsl_pit.h"
 
+extern void hw_joint_feedback_init(void);
 extern void hw_led_init(void);
-extern void hw_limit_switch_init(void);
 extern void hw_stepper_init(void);
 
 void hw_dump_word(uint32_t word) {
@@ -58,8 +60,19 @@ static void init_clocks(void) {
 }
 
 static void init_nvic_priorities(void) {
-    // Hmmm, this must be >= configMAX_SYSCALL_INTERRUPT_PRIORITY
+    // Hmmm, these must be >= configMAX_SYSCALL_INTERRUPT_PRIORITY
     NVIC_SetPriority(DMA0_DMA16_IRQn, 6);
+    NVIC_SetPriority(DMA1_DMA17_IRQn, 7);
+}
+
+static void init_dmamux(void) {
+    DMAMUX_Init(DMAMUX);
+}
+
+static void init_pit(void) {
+    pit_config_t cfg;
+    PIT_GetDefaultConfig(&cfg);
+    PIT_Init(PIT, &cfg);
 }
 
 void hw_disable_interrupts(void) {
@@ -69,10 +82,12 @@ void hw_disable_interrupts(void) {
 void hw_init(void) {
     init_clocks();
     init_nvic_priorities();
+    init_dmamux();
+    init_pit();
 
     hw_led_init();
     hw_led_set(true);
 
-    hw_limit_switch_init();
+    hw_joint_feedback_init();
     hw_stepper_init();
 }
