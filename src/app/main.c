@@ -1,3 +1,4 @@
+#include "hw/debug_uart.h"
 #include "hw/hw.h"
 #include "hw/joint_feedback.h"
 #include "hw/led.h"
@@ -7,10 +8,15 @@
 #include <task.h>
 #include <queue.h>
 
+#include <inttypes.h>
 #include <math.h>
+#include <stddef.h>
+#include <stdio.h>
 
 #define MAX_MISSED_COMMANDS 2
 #define STOP_RAMP_BUFFERS 100
+
+#define PRINT_PERIOD_MS 40
 
 typedef struct {
     int32_t positions[HW_JOINT_FEEDBACK_COUNT];
@@ -24,6 +30,8 @@ static QueueHandle_t rate_command_queue;
 static QueueHandle_t joint_feedback_queue;
 
 static volatile bool limit_switch_triggered[HW_JOINT_FEEDBACK_COUNT];
+
+static volatile int32_t joint_positions[HW_JOINT_FEEDBACK_COUNT];
 
 static _Noreturn void panic(void) {
     hw_disable_interrupts();
@@ -49,6 +57,12 @@ void __assert_func(const char* file, int line, const char* func, const char* exp
 }
 
 void HardFault_Handler(void) {
+    panic();
+}
+
+void* _sbrk(ptrdiff_t increment) {
+    (void)increment;
+
     panic();
 }
 
@@ -92,6 +106,7 @@ void hw_joint_feedback_buffer_ready_isr(const hw_joint_feedback_BufferReadyConte
         feedback.positions[i] += ctx->encoder_deltas[i];
         feedback.limit_switch_triggered[i] = ctx->limit_switch_triggered[i];
         limit_switch_triggered[i] = ctx->limit_switch_triggered[i];
+        joint_positions[i] = feedback.positions[i];
     }
 
     xQueueOverwriteFromISR(joint_feedback_queue, &feedback, &woken);
@@ -122,14 +137,14 @@ static void command_task(void *arg) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         xQueueReceive(joint_feedback_queue, &feedback, portMAX_DELAY);
 
-        const bool current_limit_switch_state = feedback.limit_switch_triggered[active_joint_idx];
-
-        if (!original_limit_switch_state_set) {
-            original_limit_switch_state = current_limit_switch_state;
-            original_limit_switch_state_set = true;
-        }
-
         if (active_joint_idx >= 0) {
+            const bool current_limit_switch_state = feedback.limit_switch_triggered[active_joint_idx];
+
+            if (!original_limit_switch_state_set) {
+                original_limit_switch_state = current_limit_switch_state;
+                original_limit_switch_state_set = true;
+            }
+
             int32_t home_rate;
 
             if (current_limit_switch_state == original_limit_switch_state) {
@@ -151,7 +166,9 @@ static void command_task(void *arg) {
                 rate_command[joint_idx] = 0;
             }
 
-            rate_command[active_joint_idx] = home_rate;
+            if (active_joint_idx >= 0) {
+                rate_command[active_joint_idx] = home_rate;
+            }
         } else {
             // All done
 
@@ -167,7 +184,7 @@ static void command_task(void *arg) {
     }
 }
 
-static void led_task(void *arg) {
+static void status_task(void *arg) {
     (void)arg;
 
     for (;;) {
@@ -182,6 +199,27 @@ static void led_task(void *arg) {
         }
 
         vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
+static void print_task(void *arg) {
+    (void)arg;
+
+    TickType_t last_wake = xTaskGetTickCount();
+
+    for (;;) {
+        char line[96];
+
+        const int length = snprintf(line, sizeof(line),
+                                    "%" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 "\r\n",
+                                    joint_positions[0], joint_positions[1], joint_positions[2],
+                                    joint_positions[3], joint_positions[4], joint_positions[5]);
+
+        configASSERT(length > 0 && (size_t)length < sizeof(line));
+
+        hw_debug_uart_write(line, (size_t)length);
+
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(PRINT_PERIOD_MS));
     }
 }
 
@@ -204,7 +242,11 @@ int main() {
 
     configASSERT(ok == pdPASS);
 
-    ok = xTaskCreate(led_task, "led", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
+    ok = xTaskCreate(status_task, "status", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
+
+    configASSERT(ok == pdPASS);
+
+    ok = xTaskCreate(print_task, "print", 2 * configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
 
     configASSERT(ok == pdPASS);
 

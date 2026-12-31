@@ -7,6 +7,7 @@
 #include "fsl_iomuxc.h"
 #include "fsl_pit.h"
 
+extern void hw_debug_uart_init(void);
 extern void hw_joint_feedback_init(void);
 extern void hw_led_init(void);
 extern void hw_stepper_init(void);
@@ -88,6 +89,7 @@ void hw_init(void) {
     hw_led_init();
     hw_led_set(true);
 
+    hw_debug_uart_init();
     hw_joint_feedback_init();
     hw_stepper_init();
 }
