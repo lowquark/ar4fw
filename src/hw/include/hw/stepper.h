@@ -4,8 +4,8 @@
 
 #define HW_STEPPER_COUNT 6
 
-// Stops all pulses immediately, without a ramp. Safe to call from any context,
-// including fault handlers and before hw_init().
+void hw_stepper_start(void);
+
 void hw_stepper_stop(void);
 
 typedef struct hw_stepper_BufferReadyContext hw_stepper_BufferReadyContext;

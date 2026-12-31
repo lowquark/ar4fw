@@ -161,8 +161,6 @@ void DMA0_DMA16_IRQHandler(void) {
 }
 
 void hw_stepper_init(void) {
-    NVIC_EnableIRQ(PIT_IRQn);
-
     IOMUXC_SetPinMux(IOMUXC_GPIO_B0_01_GPIO2_IO01, 0U);
     IOMUXC_SetPinConfig(IOMUXC_GPIO_B0_01_GPIO2_IO01, 0x10B0U);
 
@@ -225,13 +223,16 @@ void hw_stepper_init(void) {
     EDMA_SetMajorOffsetConfig(DMA0, 0, -(int32_t)sizeof(double_pulse_buffer), 0);
     EDMA_EnableChannelInterrupts(DMA0, 0, kEDMA_HalfInterruptEnable | kEDMA_MajorInterruptEnable);
 
-    EnableIRQ(DMA0_DMA16_IRQn);
-    EDMA_EnableChannelRequest(DMA0, 0);
-
     pit_config_t cfg;
     PIT_GetDefaultConfig(&cfg);
     PIT_Init(PIT, &cfg);
 
     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, CLOCK_GetPerClkFreq() / UPDATE_RATE_HZ);
+}
+
+void hw_stepper_start(void) {
+    EnableIRQ(DMA0_DMA16_IRQn);
+    EDMA_EnableChannelRequest(DMA0, 0);
+
     PIT_StartTimer(PIT, kPIT_Chnl_0);
 }

@@ -110,15 +110,17 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name) {
 }
 
 int main() {
+    hw_init();
+
     rate_command_queue = xQueueCreate(1, sizeof(int32_t) * HW_STEPPER_COUNT);
 
     configASSERT(rate_command_queue != NULL);
 
-    hw_init();
-
     BaseType_t ok = xTaskCreate(command_task, "command", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, &command_task_handle);
 
     configASSERT(ok == pdPASS);
+
+    hw_stepper_start();
 
     vTaskStartScheduler();
 
