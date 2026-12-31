@@ -101,19 +101,64 @@ void hw_joint_feedback_buffer_ready_isr(const hw_joint_feedback_BufferReadyConte
 
 static void command_task(void *arg) {
     float t = 0.0f;
-    int rate_command[HW_STEPPER_COUNT];
+    int32_t rate_command[HW_STEPPER_COUNT] = {};
     JointFeedback feedback;
+
+    int32_t active_joint_idx = 5;
+
+    bool original_limit_switch_state;
+    bool original_limit_switch_state_set = false;
+
+    static const int homing_rates[] = {
+        300,
+        300,
+        -300,
+        -300,
+        300,
+        300,
+    };
 
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         xQueueReceive(joint_feedback_queue, &feedback, portMAX_DELAY);
 
-        rate_command[0] = lroundf(1e3f * sinf(2.0f * t));
-        rate_command[1] = lroundf(1e3f * sinf(2.0f * t));
-        rate_command[2] = lroundf(1e3f * sinf(2.0f * t));
-        rate_command[3] = lroundf(1e3f * sinf(2.0f * t));
-        rate_command[4] = lroundf(1e3f * sinf(2.0f * t));
-        rate_command[5] = lroundf(1e3f * sinf(2.0f * t));
+        const bool current_limit_switch_state = feedback.limit_switch_triggered[active_joint_idx];
+
+        if (!original_limit_switch_state_set) {
+            original_limit_switch_state = current_limit_switch_state;
+            original_limit_switch_state_set = true;
+        }
+
+        if (active_joint_idx >= 0) {
+            int32_t home_rate;
+
+            if (current_limit_switch_state == original_limit_switch_state) {
+                if (current_limit_switch_state) {
+                    home_rate = homing_rates[active_joint_idx];
+                } else {
+                    home_rate = -homing_rates[active_joint_idx];
+                }
+            } else {
+                home_rate = 0;
+
+                // Homed
+
+                original_limit_switch_state_set = false;
+                --active_joint_idx;
+            }
+
+            for (size_t joint_idx = 0; joint_idx < HW_STEPPER_COUNT; ++joint_idx) {
+                rate_command[joint_idx] = 0;
+            }
+
+            rate_command[active_joint_idx] = home_rate;
+        } else {
+            // All done
+
+            for (size_t joint_idx = 0; joint_idx < HW_STEPPER_COUNT; ++joint_idx) {
+                rate_command[joint_idx] = 0;
+            }
+        }
 
         xQueueOverwrite(rate_command_queue, rate_command);
 
