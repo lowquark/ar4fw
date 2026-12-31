@@ -4,12 +4,9 @@
 #include "fsl_clock.h"
 #include "fsl_gpio.h"
 #include "fsl_iomuxc.h"
-#include "fsl_lpuart.h"
 
 extern void hw_led_init(void);
 extern void hw_stepper_init(void);
-
-static volatile uint32_t s_millis;
 
 void hw_dump_word(uint32_t word) {
     for (int i = 31; i >= 0; --i) {
@@ -71,20 +68,4 @@ void hw_init(void) {
     hw_led_set(true);
 
     hw_stepper_init();
-}
-
-uint32_t hw_millis(void) {
-    return s_millis;
-}
-
-void hw_send_message(void) {
-    const char* msg = "chicken\r\n";
-    LPUART_WriteBlocking(LPUART6, (const uint8_t*)msg, strlen(msg));
-}
-
-void hw_delay_ms(uint32_t ms) {
-    const uint32_t start = s_millis;
-
-    while ((s_millis - start) < ms) {
-    }
 }

@@ -9,6 +9,12 @@
 #include <math.h>
 #include <string.h>
 
+// Consecutive buffers without a new command for which the last rates are held
+#define MAX_MISSED_COMMANDS 2
+
+// Buffers over which to ramp to a stop once commands are lost
+#define STOP_RAMP_BUFFERS 100
+
 static TaskHandle_t command_task_handle;
 
 static QueueHandle_t rate_command_queue;
@@ -16,9 +22,29 @@ static QueueHandle_t rate_command_queue;
 void hw_stepper_fill_rates_isr(const hw_stepper_FillContext* ctx) {
     BaseType_t woken = pdFALSE;
 
-    static int32_t rates[HW_STEPPER_COUNT];
+    static int32_t command[HW_STEPPER_COUNT];
+    static int32_t missed = 0;
+    static int32_t ramp_remaining = STOP_RAMP_BUFFERS;
 
-    xQueueReceiveFromISR(rate_command_queue, rates, &woken);
+    // Once the stop ramp begins, ignore new commands until reset: jumping back
+    // to full rate could lose steps, and motion shouldn't resume by itself.
+    if (missed <= MAX_MISSED_COMMANDS) {
+        if (xQueueReceiveFromISR(rate_command_queue, command, &woken) == pdTRUE) {
+            missed = 0;
+        } else {
+            ++missed;
+        }
+    }
+
+    if (missed > MAX_MISSED_COMMANDS && ramp_remaining > 0) {
+        --ramp_remaining;
+    }
+
+    // Scale all joints together so that they stop at the same time
+    int32_t rates[HW_STEPPER_COUNT];
+    for (size_t i = 0; i < HW_STEPPER_COUNT; ++i) {
+        rates[i] = (int32_t)((int64_t)command[i] * ramp_remaining / STOP_RAMP_BUFFERS);
+    }
 
     vTaskNotifyGiveFromISR(command_task_handle, &woken);
 

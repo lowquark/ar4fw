@@ -133,6 +133,8 @@ void hw_stepper_fill_rates(const hw_stepper_FillContext* ctx, int32_t rates[HW_S
 
         plan_step_signals(ctx->buffer, j, commands[j]);
     }
+
+    __DSB();
 }
 
 void DMA0_DMA16_IRQHandler(void) {
@@ -147,8 +149,6 @@ void DMA0_DMA16_IRQHandler(void) {
     }
 
     hw_stepper_fill_rates_isr(&ctx);
-
-    __DSB();
 }
 
 void hw_stepper_init(void) {
