@@ -7,7 +7,6 @@
 #include <queue.h>
 
 #include <math.h>
-#include <string.h>
 
 // Consecutive buffers without a new command for which the last rates are held
 #define MAX_MISSED_COMMANDS 2
@@ -53,8 +52,6 @@ void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
     static int32_t missed = 0;
     static int32_t ramp_remaining = STOP_RAMP_BUFFERS;
 
-    // Once the stop ramp begins, ignore new commands until reset: jumping back
-    // to full rate could lose steps, and motion shouldn't resume by itself.
     if (missed <= MAX_MISSED_COMMANDS) {
         if (xQueueReceiveFromISR(rate_command_queue, command, &woken) == pdTRUE) {
             missed = 0;
@@ -67,7 +64,6 @@ void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
         --ramp_remaining;
     }
 
-    // Scale all joints together so that they stop at the same time
     int32_t rates[HW_STEPPER_COUNT];
     for (size_t i = 0; i < HW_STEPPER_COUNT; ++i) {
         rates[i] = (int32_t)((int64_t)command[i] * ramp_remaining / STOP_RAMP_BUFFERS);
@@ -81,8 +77,6 @@ void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
 }
 
 static void command_task(void *arg) {
-    TickType_t last = xTaskGetTickCount();
-
     float t = 0.0f;
     int rate_command[HW_STEPPER_COUNT];
 
