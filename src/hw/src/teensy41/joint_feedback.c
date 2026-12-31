@@ -26,14 +26,14 @@
 //   J4 LIM            39 AD_B1_13 GPIO1  29
 //   J5 LIM            40 AD_B1_04 GPIO1  20
 //   J6 LIM            41 AD_B1_05 GPIO1  21
-//
-// All signals are on the same port, so that each sample captures them simultaneously
 
 #define SAMPLE_RATE_HZ 1000000
 
-#define SAMPLE_BUFFER_SIZE (1024)
+#define SAMPLE_BUFFER_SIZE (512)
 
-// Hysteresis enabled, 22K pull-up so that a disconnected limit switch reads as triggered, output driver disabled
+#define QUADRATURE_DELTA_INVALID (-2)
+
+// Hysteresis enabled, 22K pull-up, output driver disabled
 #define FEEDBACK_PAD_CONFIG         \
     (IOMUXC_SW_PAD_CTL_PAD_HYS(1) | \
      IOMUXC_SW_PAD_CTL_PAD_PUS(3) | \
@@ -42,13 +42,23 @@
 
 static GPIO_Type* const feedback_gpio = GPIO1;
 
-static const uint32_t encoder_pin_bits =
-    (1ul << 18) | (1ul << 19) |
-    (1ul << 22) | (1ul << 23) |
-    (1ul << 16) | (1ul << 17) |
-    (1ul << 26) | (1ul << 27) |
-    (1ul << 25) | (1ul << 24) |
-    (1ul << 12) | (1ul << 13);
+static const uint32_t encoder_a_pin_bits[HW_JOINT_FEEDBACK_COUNT] = {
+    1ul << 18,
+    1ul << 22,
+    1ul << 16,
+    1ul << 26,
+    1ul << 25,
+    1ul << 12,
+};
+
+static const uint32_t encoder_b_pin_bits[HW_JOINT_FEEDBACK_COUNT] = {
+    1ul << 19,
+    1ul << 23,
+    1ul << 17,
+    1ul << 27,
+    1ul << 24,
+    1ul << 13,
+};
 
 static const uint32_t limit_switch_pin_bits[HW_JOINT_FEEDBACK_COUNT] = {
     1ul << 30,
@@ -59,35 +69,98 @@ static const uint32_t limit_switch_pin_bits[HW_JOINT_FEEDBACK_COUNT] = {
     1ul << 21,
 };
 
+// (0 1)  (0 0)
+//                  (b/y, x/a)
+// (1 1)  (1 0)
+static const int32_t quadrature_delta_lookup[16] = {
+    0,                         // 0 0 -> 0 0
+    1,                         // 0 0 -> 0 1
+    -1,                        // 0 0 -> 1 0
+    QUADRATURE_DELTA_INVALID,  // 0 0 -> 1 1
+    -1,                        // 0 1 -> 0 0
+    0,                         // 0 1 -> 0 1
+    QUADRATURE_DELTA_INVALID,  // 0 1 -> 1 0
+    1,                         // 0 1 -> 1 1
+    1,                         // 1 0 -> 0 0
+    QUADRATURE_DELTA_INVALID,  // 1 0 -> 0 1
+    0,                         // 1 0 -> 1 0
+    -1,                        // 1 0 -> 1 1
+    QUADRATURE_DELTA_INVALID,  // 1 1 -> 0 0
+    -1,                        // 1 1 -> 0 1
+    1,                         // 1 1 -> 1 0
+    0,                         // 1 1 -> 1 1
+};
+
 static uint32_t double_sample_buffer[2 * SAMPLE_BUFFER_SIZE] = {};
 
-// A switch is triggered if its pin was high for most of the buffer, which rejects noise
-static void read_limit_switches(const uint32_t* samples, bool triggered[HW_JOINT_FEEDBACK_COUNT]) {
-    for (size_t i = 0; i < HW_JOINT_FEEDBACK_COUNT; ++i) {
-        uint32_t high_count = 0;
+static uint8_t quadrature_state[HW_JOINT_FEEDBACK_COUNT];
+static bool quadrature_state_set = false;
 
-        for (size_t j = 0; j < SAMPLE_BUFFER_SIZE; ++j) {
-            high_count += (samples[j] & limit_switch_pin_bits[i]) != 0;
+static void read_encoders(const uint32_t* samples,
+                          int32_t deltas[HW_JOINT_FEEDBACK_COUNT],
+                          uint32_t error_counts[HW_JOINT_FEEDBACK_COUNT]) {
+    if (!quadrature_state_set) {
+        for (size_t joint_idx = 0; joint_idx < HW_JOINT_FEEDBACK_COUNT; ++joint_idx) {
+            uint8_t a_state = !!(samples[0] & encoder_a_pin_bits[joint_idx]);
+            uint8_t b_state = !!(samples[0] & encoder_b_pin_bits[joint_idx]);
+            uint8_t q_state = (b_state << 1) | a_state;
+
+            quadrature_state[joint_idx] = q_state;
         }
 
-        triggered[i] = high_count > SAMPLE_BUFFER_SIZE / 2;
+        quadrature_state_set = true;
+    }
+
+    for (size_t joint_idx = 0; joint_idx < HW_JOINT_FEEDBACK_COUNT; ++joint_idx) {
+        deltas[joint_idx] = 0;
+        error_counts[joint_idx] = 0;
+
+        for (size_t k = 0; k < SAMPLE_BUFFER_SIZE; ++k) {
+            uint8_t a_state = !!(samples[k] & encoder_a_pin_bits[joint_idx]);
+            uint8_t b_state = !!(samples[k] & encoder_b_pin_bits[joint_idx]);
+            uint8_t q_state = (b_state << 1) | a_state;
+
+            size_t index = (quadrature_state[joint_idx] << 2) | q_state;
+            int32_t delta = quadrature_delta_lookup[index];
+
+            if (delta != QUADRATURE_DELTA_INVALID) {
+                deltas[joint_idx] += delta;
+                quadrature_state[joint_idx] = q_state;
+            } else {
+                ++error_counts[joint_idx];
+            }
+        }
+    }
+}
+
+static void read_limit_switches(const uint32_t* samples, bool triggered[HW_JOINT_FEEDBACK_COUNT]) {
+    for (size_t joint_idx = 0; joint_idx < HW_JOINT_FEEDBACK_COUNT; ++joint_idx) {
+        uint32_t high_count = 0;
+
+        for (size_t k = 0; k < SAMPLE_BUFFER_SIZE; ++k) {
+            high_count += (samples[k] & limit_switch_pin_bits[joint_idx]) != 0;
+        }
+
+        triggered[joint_idx] = high_count > SAMPLE_BUFFER_SIZE / 2;
     }
 }
 
 void DMA1_DMA17_IRQHandler(void) {
+    hw_joint_feedback_BufferReadyContext ctx;
+    const uint32_t* samples;
+
     EDMA_ClearChannelStatusFlags(DMA0, 1, kEDMA_InterruptFlag);
 
-    hw_joint_feedback_BufferReadyContext ctx;
-
     if (DMA0->TCD[1].DADDR >= (uint32_t)(double_sample_buffer + SAMPLE_BUFFER_SIZE)) {
-        ctx.samples = double_sample_buffer;
+        samples = double_sample_buffer;
     } else {
-        ctx.samples = double_sample_buffer + SAMPLE_BUFFER_SIZE;
+        samples = double_sample_buffer + SAMPLE_BUFFER_SIZE;
     }
 
     __DSB();
 
-    read_limit_switches(ctx.samples, ctx.limit_switch_triggered);
+    read_encoders(samples, ctx.encoder_deltas, ctx.encoder_error_counts);
+    read_limit_switches(samples, ctx.limit_switch_triggered);
 
     hw_joint_feedback_buffer_ready_isr(&ctx);
 }
@@ -147,10 +220,10 @@ void hw_joint_feedback_init(void) {
     IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B1_05_GPIO1_IO21, 0U);
     IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_05_GPIO1_IO21, FEEDBACK_PAD_CONFIG);
 
-    feedback_gpio->GDIR &= ~encoder_pin_bits;
-
-    for (size_t i = 0; i < HW_JOINT_FEEDBACK_COUNT; ++i) {
-        feedback_gpio->GDIR &= ~limit_switch_pin_bits[i];
+    for (size_t joint_idx = 0; joint_idx < HW_JOINT_FEEDBACK_COUNT; ++joint_idx) {
+        feedback_gpio->GDIR &= ~encoder_a_pin_bits[joint_idx];
+        feedback_gpio->GDIR &= ~encoder_b_pin_bits[joint_idx];
+        feedback_gpio->GDIR &= ~limit_switch_pin_bits[joint_idx];
     }
 
     DMAMUX_EnableAlwaysOn(DMAMUX, 1, true);

@@ -6,7 +6,8 @@
 #define HW_JOINT_FEEDBACK_COUNT 6
 
 typedef struct {
-    const uint32_t* samples;
+    int32_t encoder_deltas[HW_JOINT_FEEDBACK_COUNT];
+    uint32_t encoder_error_counts[HW_JOINT_FEEDBACK_COUNT];
     bool limit_switch_triggered[HW_JOINT_FEEDBACK_COUNT];
 } hw_joint_feedback_BufferReadyContext;
 
