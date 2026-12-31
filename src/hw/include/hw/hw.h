@@ -5,6 +5,4 @@
 
 void hw_init(void);
 
-uint32_t hw_millis(void);
-
-_Noreturn void hw_panic(void);
+void hw_disable_interrupts(void);

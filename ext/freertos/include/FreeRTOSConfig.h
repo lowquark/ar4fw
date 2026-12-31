@@ -1,6 +1,7 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+#include <assert.h>
 #include <stdint.h>
 
 extern uint32_t SystemCoreClock;
@@ -23,8 +24,9 @@ extern uint32_t SystemCoreClock;
 #define configKERNEL_INTERRUPT_PRIORITY       (15 << (8 - configPRIO_BITS))
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY  (5  << (8 - configPRIO_BITS))
 
+// Calls the handler directly because assert() compiles to nothing in Release
 #define configASSERT(x) \
-    do { if (!(x)) { __asm volatile("cpsid i"); for (;;) {} } } while (0)
+    ((x) ? (void)0 : __assert_func(__FILE__, __LINE__, __func__, #x))
 
 #define vPortSVCHandler      SVC_Handler
 #define xPortPendSVHandler   PendSV_Handler

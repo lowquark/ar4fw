@@ -19,7 +19,34 @@ static TaskHandle_t command_task_handle;
 
 static QueueHandle_t rate_command_queue;
 
-void hw_stepper_fill_rates_isr(const hw_stepper_FillContext* ctx) {
+static _Noreturn void panic(void) {
+    hw_disable_interrupts();
+
+    // The DMA replays its buffers without the CPU, so it must be stopped explicitly
+    hw_stepper_stop();
+
+    for (;;) {
+        hw_led_toggle();
+
+        for (volatile uint32_t i = 0; i < 10000000U; i++) {
+        }
+    }
+}
+
+void __assert_func(const char* file, int line, const char* func, const char* expr) {
+    (void)file;
+    (void)line;
+    (void)func;
+    (void)expr;
+
+    panic();
+}
+
+void HardFault_Handler(void) {
+    panic();
+}
+
+void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx) {
     BaseType_t woken = pdFALSE;
 
     static int32_t command[HW_STEPPER_COUNT];
@@ -48,7 +75,7 @@ void hw_stepper_fill_rates_isr(const hw_stepper_FillContext* ctx) {
 
     vTaskNotifyGiveFromISR(command_task_handle, &woken);
 
-    hw_stepper_fill_rates(ctx, rates);
+    hw_stepper_write_pulses(ctx, rates);
 
     portYIELD_FROM_ISR(woken);
 }
@@ -79,7 +106,7 @@ static void command_task(void *arg) {
 }
 
 void vApplicationStackOverflowHook(TaskHandle_t task, char *name) {
-    configASSERT(0);
+    panic();
 }
 
 int main() {

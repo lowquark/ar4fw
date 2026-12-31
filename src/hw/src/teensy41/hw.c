@@ -60,6 +60,10 @@ static void init_nvic_priorities(void) {
     NVIC_SetPriority(DMA0_DMA16_IRQn, 6);
 }
 
+void hw_disable_interrupts(void) {
+    __disable_irq();
+}
+
 void hw_init(void) {
     init_clocks();
     init_nvic_priorities();

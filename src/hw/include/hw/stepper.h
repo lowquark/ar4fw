@@ -4,8 +4,12 @@
 
 #define HW_STEPPER_COUNT 6
 
-typedef struct hw_stepper_FillContext hw_stepper_FillContext;
+// Stops all pulses immediately, without a ramp. Safe to call from any context,
+// including fault handlers and before hw_init().
+void hw_stepper_stop(void);
 
-void hw_stepper_fill_rates_isr(const hw_stepper_FillContext* ctx);
+typedef struct hw_stepper_BufferReadyContext hw_stepper_BufferReadyContext;
 
-void hw_stepper_fill_rates(const hw_stepper_FillContext* ctx, int32_t rates[HW_STEPPER_COUNT]);
+void hw_stepper_buffer_ready_isr(const hw_stepper_BufferReadyContext* ctx);
+
+void hw_stepper_write_pulses(const hw_stepper_BufferReadyContext* ctx, int32_t rates[HW_STEPPER_COUNT]);

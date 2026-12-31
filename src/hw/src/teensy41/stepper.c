@@ -39,7 +39,7 @@
 
 #define PULSE_BUFFER_SIZE (1024)
 
-struct hw_stepper_FillContext {
+struct hw_stepper_BufferReadyContext {
     uint32_t* buffer;
 };
 
@@ -115,7 +115,7 @@ static void plan_step_signals(uint32_t* single_buffer, size_t motor_idx, Stepper
     }
 }
 
-void hw_stepper_fill_rates(const hw_stepper_FillContext* ctx, int32_t rates[HW_STEPPER_COUNT]) {
+void hw_stepper_write_pulses(const hw_stepper_BufferReadyContext* ctx, int32_t rates[HW_STEPPER_COUNT]) {
     memset(ctx->buffer, 0, sizeof(uint32_t) * PULSE_BUFFER_SIZE);
 
     static StepperCommand commands[HW_STEPPER_COUNT];
@@ -137,10 +137,19 @@ void hw_stepper_fill_rates(const hw_stepper_FillContext* ctx, int32_t rates[HW_S
     __DSB();
 }
 
+void hw_stepper_stop(void) {
+    // Make sure the DMA registers are accessible, even before hw_stepper_init()
+    CLOCK_EnableClock(kCLOCK_Dma);
+
+    EDMA_DisableChannelRequest(DMA0, 0);
+
+    __DSB();
+}
+
 void DMA0_DMA16_IRQHandler(void) {
     EDMA_ClearChannelStatusFlags(DMA0, 0, kEDMA_InterruptFlag);
 
-    hw_stepper_FillContext ctx;
+    hw_stepper_BufferReadyContext ctx;
 
     if (DMA0->TCD[0].SADDR >= (uint32_t)(double_pulse_buffer + PULSE_BUFFER_SIZE)) {
         ctx.buffer = double_pulse_buffer;
@@ -148,7 +157,7 @@ void DMA0_DMA16_IRQHandler(void) {
         ctx.buffer = double_pulse_buffer + PULSE_BUFFER_SIZE;
     }
 
-    hw_stepper_fill_rates_isr(&ctx);
+    hw_stepper_buffer_ready_isr(&ctx);
 }
 
 void hw_stepper_init(void) {
