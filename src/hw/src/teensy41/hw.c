@@ -6,6 +6,7 @@
 #include "fsl_iomuxc.h"
 
 extern void hw_led_init(void);
+extern void hw_limit_switch_init(void);
 extern void hw_stepper_init(void);
 
 void hw_dump_word(uint32_t word) {
@@ -48,6 +49,7 @@ static void init_clocks(void) {
 
     CLOCK_EnableClock(kCLOCK_Iomuxc);
     CLOCK_EnableClock(kCLOCK_IomuxcGpr);
+    CLOCK_EnableClock(kCLOCK_Gpio1);
     CLOCK_EnableClock(kCLOCK_Gpio2);
     CLOCK_EnableClock(kCLOCK_Lpuart6);
     CLOCK_EnableClock(kCLOCK_Pit);
@@ -71,5 +73,6 @@ void hw_init(void) {
     hw_led_init();
     hw_led_set(true);
 
+    hw_limit_switch_init();
     hw_stepper_init();
 }

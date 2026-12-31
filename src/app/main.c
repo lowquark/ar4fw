@@ -1,5 +1,6 @@
 #include "hw/hw.h"
 #include "hw/led.h"
+#include "hw/limit_switch.h"
 #include "hw/stepper.h"
 
 #include <FreeRTOS.h>
@@ -81,8 +82,6 @@ static void command_task(void *arg) {
     int rate_command[HW_STEPPER_COUNT];
 
     for (;;) {
-        hw_led_toggle();
-
         rate_command[0] = lroundf(1e3f * sinf(2.0f * t));
         rate_command[1] = lroundf(1e3f * sinf(2.0f * t));
         rate_command[2] = lroundf(1e3f * sinf(2.0f * t));
@@ -99,6 +98,24 @@ static void command_task(void *arg) {
     }
 }
 
+static void led_task(void *arg) {
+    (void)arg;
+
+    for (;;) {
+        for (size_t i = 0; i < HW_LIMIT_SWITCH_COUNT; ++i) {
+            const uint32_t pulse_ms = hw_limit_switch_is_triggered(i) ? 10 : 5;
+
+            hw_led_set(true);
+            vTaskDelay(pdMS_TO_TICKS(pulse_ms));
+
+            hw_led_set(false);
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
 void vApplicationStackOverflowHook(TaskHandle_t task, char *name) {
     panic();
 }
@@ -111,6 +128,10 @@ int main() {
     configASSERT(rate_command_queue != NULL);
 
     BaseType_t ok = xTaskCreate(command_task, "command", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, &command_task_handle);
+
+    configASSERT(ok == pdPASS);
+
+    ok = xTaskCreate(led_task, "led", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
 
     configASSERT(ok == pdPASS);
 
